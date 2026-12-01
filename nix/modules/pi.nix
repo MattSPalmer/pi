@@ -21,7 +21,16 @@ let
       }) files
     );
   agentFiles = writeMarkdown "pi-agents" agents.piAgents;
-  promptFiles = writeMarkdown "pi-prompts" agents.piPrompts;
+  dayLog = pkgs.writeShellApplication {
+    name = "pi-day-log";
+    runtimeInputs = [ pkgs.python3 pkgs.jq ];
+    text = ''exec python3 ${../../scripts/pi-day-log.py} "$@"'';
+  };
+  promptFiles = writeMarkdown "pi-prompts" (agents.piPrompts // {
+    "day-recap.md" = builtins.replaceStrings [ "@dayLog@" ] [ "${dayLog}/bin/pi-day-log" ] (
+      builtins.readFile ../../prompts/day-recap.md
+    );
+  });
   permissionFiles = pkgs.linkFarm "pi-agent-permissions" (
     pkgs.lib.mapAttrsToList (name: agent: {
       name = "${name}.json";
