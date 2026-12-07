@@ -4,6 +4,7 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-26.05-darwin";
     flake-utils.url = "github:numtide/flake-utils";
+    glue.url = "path:/Users/matthew.palmer/dev/glue";
   };
 
   outputs =
@@ -11,6 +12,7 @@
       self,
       nixpkgs,
       flake-utils,
+      glue,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
@@ -138,6 +140,9 @@
       in
       (nixpkgs.lib.removeAttrs result [ "devShellPackages" ])
       // {
+        packages = result.packages // {
+          glue = glue.packages.${system}.default;
+        };
         checks = result.checks // {
           extensionDependencies = pkgs.runCommand "pi-extension-dependencies-test" { } ''
             test -e ${piWithRequiredExtension}/agent/extensions/permission-gate/index.ts
