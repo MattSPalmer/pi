@@ -212,6 +212,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       upstreamPi
+      gluePackage
       packages.tree-sitter-bash-analyzer
     ]
     ++ altPackages
