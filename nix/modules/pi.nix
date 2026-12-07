@@ -4,6 +4,8 @@
   bashAlts,
   models,
   piPackage ? null,
+  glueSource,
+  gluePackage,
   extensions,
   ...
 }:
@@ -23,14 +25,20 @@ let
   agentFiles = writeMarkdown "pi-agents" agents.piAgents;
   dayLog = pkgs.writeShellApplication {
     name = "pi-day-log";
-    runtimeInputs = [ pkgs.python3 pkgs.jq ];
+    runtimeInputs = [
+      pkgs.python3
+      pkgs.jq
+    ];
     text = ''exec python3 ${../../scripts/pi-day-log.py} "$@"'';
   };
-  promptFiles = writeMarkdown "pi-prompts" (agents.piPrompts // {
-    "day-recap.md" = builtins.replaceStrings [ "@dayLog@" ] [ "${dayLog}/bin/pi-day-log" ] (
-      builtins.readFile ../../prompts/day-recap.md
-    );
-  });
+  promptFiles = writeMarkdown "pi-prompts" (
+    agents.piPrompts
+    // {
+      "day-recap.md" = builtins.replaceStrings [ "@dayLog@" ] [ "${dayLog}/bin/pi-day-log" ] (
+        builtins.readFile ../../prompts/day-recap.md
+      );
+    }
+  );
   permissionFiles = pkgs.linkFarm "pi-agent-permissions" (
     pkgs.lib.mapAttrsToList (name: agent: {
       name = "${name}.json";
@@ -165,6 +173,40 @@ let
       --external='@earendil-works/*' --external=typebox \
       --outfile "$TMPDIR/subagent-validation.js"
   '';
+  glueAdapter = pkgs.runCommand "glue-codemode.js" { } ''
+    substitute ${glueSource}/.pi/codemode/glue.js "$out" \
+      --replace-fail 'bin: "glue",' 'bin: "${gluePackage}/bin/glue",'
+  '';
+  glueSkill = pkgs.writeTextDir "glue/SKILL.md" ''
+    ---
+    name: glue
+    description: Inspect and structurally edit source with tree-sitter. Use for syntax-aware queries and repeated source edits in Codemode.
+    ---
+
+    Use `use("glue")` in Codemode. Query first and check captures before applying an edit.
+
+    To explicitly install or refresh the harness version, run this in Codemode (it replaces any saved module named `glue`):
+
+    ```js
+    await tools.cm_save_module({
+      name: "glue",
+      description: "Structural source queries and edits; see the glue skill.",
+      code: await tools.read({path: "${glueAdapter}"}),
+    });
+    ```
+
+    Use a new Codemode call after registration. Do not overwrite an existing module without an explicit setup request.
+
+    ```js
+    const glue = use("glue");
+    const query = '((identifier) @name (#eq? @name "oldName"))';
+    text(await glue.query("src/example.js", query));
+    ```
+
+    Narrow the query to the intended nodes. Preview with `glue.rewrite(path, query, "name", "newName")`.
+    `await glue.apply([path], query, "name", "newName")` writes the file in place; inspect the diff afterward.
+    Language is inferred from the file extension. Use `glue.parse(path)` to inspect the syntax tree when writing a query.
+  '';
   piWrapper = pkgs.writeShellApplication {
     name = "pi";
     runtimeInputs = [
@@ -187,7 +229,7 @@ let
       # user's directory; that directory holds writable Pi state only
       # (credentials, settings, sessions).
       config="$PI_CONFIG_DIR"
-      resources=()
+      resources=(--skill "${glueSkill}/glue")
       for extension in "$config/extensions"/*/; do
         [ -e "$extension/index.ts" ] || [ -e "$extension/index.js" ] || continue
         resources+=(--extension "$extension")

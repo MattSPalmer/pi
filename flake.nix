@@ -95,6 +95,8 @@
             };
             moduleArgs = {
               inherit pkgs models piPackage;
+              glueSource = glue.outPath;
+              gluePackage = glue.packages.${system}.default;
               inherit (config) bashAlts extensions;
               packages = result.packages;
             };
