@@ -37,6 +37,7 @@ export default function proposePermission(pi: ExtensionAPI) {
       const choice = await ctx.ui.select(
         `Allow temporary access for this session?\n\n  ${command ? `Bash: ${command}` : `Path: ${path}`}${reason}`,
         ["Allow for this session", "No"],
+        { blockedKind: "permission" },
       );
       if (choice !== "Allow for this session") {
         return { content: [{ type: "text", text: "User did not approve the permission proposal." }], details: { approved: false } };

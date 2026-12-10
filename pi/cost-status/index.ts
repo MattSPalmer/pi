@@ -8,6 +8,7 @@ const STATUS_KEY = "session-cost";
 const POLL_MS = 1000;
 
 export default function (pi: ExtensionAPI) {
+  if (process.env.PI_NATIVE_SUBAGENT_USAGE === "1" && !process.env[LEDGER_ENV]) return;
   const inheritedLedger = process.env[LEDGER_ENV];
   const isRoot = !inheritedLedger;
   const ledgerPath = inheritedLedger ?? path.join(os.tmpdir(), `pi-cost-${process.pid}-${Date.now().toString(36)}.jsonl`);

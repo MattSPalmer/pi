@@ -241,7 +241,13 @@ let
       if [ -n "''${PI_AGENT_DIR:-}" ]; then
         export PI_CODING_AGENT_DIR="$PI_AGENT_DIR"
       fi
-      exec pi "''${resources[@]}" "$@"
+      PI_HARNESS_WRAPPER="$(realpath -- "''${BASH_SOURCE[0]}")"
+      export PI_HARNESS_WRAPPER
+      export PI_NATIVE_SUBAGENT_USAGE="''${PI_NATIVE_SUBAGENT_USAGE:-1}"
+      if [ "$PI_NATIVE_SUBAGENT_USAGE" = 1 ]; then
+        unset PI_COST_LEDGER
+      fi
+      exec ${upstreamPi}/bin/pi "''${resources[@]}" "$@"
     '';
   };
   # Keep the generated configuration alongside the executable in the build

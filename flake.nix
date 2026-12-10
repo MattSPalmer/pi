@@ -5,7 +5,7 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixpkgs-26.05-darwin";
     flake-utils.url = "github:numtide/flake-utils";
     glue = {
-      url = "path:/Users/matthew.palmer/dev/glue";
+      url = "git+https://github.com/dev-msp/glue?rev=21b6da0f54e083fafcd9a12073548f58916db2b1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

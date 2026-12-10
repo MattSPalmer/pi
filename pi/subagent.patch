@@ -1,6 +1,6 @@
 --- a/agents.ts
 +++ b/agents.ts
-@@ -13,6 +13,7 @@ export interface AgentConfig {
+@@ -13,6 +13,7 @@
  	description: string;
  	tools?: string[];
  	model?: string;
@@ -8,7 +8,7 @@
  	systemPrompt: string;
  	source: "user" | "project";
  	filePath: string;
-@@ -36,6 +37,7 @@ type AgentFrontmatter = {
+@@ -36,6 +37,7 @@
  	description?: unknown;
  	tools?: unknown;
  	model?: unknown;
@@ -16,7 +16,7 @@
  };
  
  /**
-@@ -96,6 +98,7 @@ function loadAgentsFromDir(dir: string, source: "user" | "project"): AgentConfig[] {
+@@ -96,6 +98,7 @@
  			description: frontmatter.description,
  			tools: parseToolList(frontmatter.tools),
  			model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
@@ -26,13 +26,32 @@
  			filePath,
 --- a/index.ts
 +++ b/index.ts
-@@ -15,4 +15,5 @@
+@@ -13,6 +13,7 @@
+  */
+ 
  import { spawn } from "node:child_process";
 +import { injectContext } from "./subagent-context.mjs";
  import * as fs from "node:fs";
  import * as os from "node:os";
  import * as path from "node:path";
-@@ -304,7 +305,8 @@ async function runSingleAgent(
+@@ -290,6 +291,8 @@
+ }
+ 
+ function getPiInvocation(args: string[]): { command: string; args: string[] } {
++	const wrapper = process.env.PI_HARNESS_WRAPPER;
++	if (wrapper) return { command: wrapper, args };
+ 	const currentScript = process.argv[1];
+ 	// Bun-compiled binaries report their embedded entry as argv[1]: "/$bunfs/root/..." on
+ 	// POSIX and "B:/~BUN/root/..." on Windows. fs.existsSync() resolves these inside Bun.
+@@ -312,6 +315,7 @@
+ type OnUpdateCallback = (partial: AgentToolResult<SubagentDetails>) => void;
+ 
+ interface DispatchDefaults {
++	appendUsage?: ExtensionAPI["appendUsage"];
+ 	model?: string;
+ 	thinkingLevel?: ThinkingLevel;
+ }
+@@ -393,7 +397,8 @@
  	if (inheritsDispatchConfig && dispatchDefaults.thinkingLevel) {
  		args.push("--thinking", dispatchDefaults.thinkingLevel);
  	}
@@ -42,18 +61,77 @@
  
  	let tmpPromptDir: string | null = null;
  	let tmpPromptPath: string | null = null;
-@@ -321,6 +323,14 @@ async function runSingleAgent(
- 		step,
- 	};
+@@ -431,7 +436,17 @@
+ 			return currentResult;
+ 		}
  
-+	if (agent.contextFile) {
-+		try {
-+			task = injectContext(task, agent.contextFile);
-+		} catch (error) {
-+			return { ...currentResult, exitCode: 1, stderr: String(error) };
+-		args.push(`Task: ${task}`);
++		let effectiveTask = task;
++		if (agent.contextFile) {
++			try {
++				effectiveTask = injectContext(task, agent.contextFile);
++			} catch (error) {
++				currentResult.status = "failed";
++				currentResult.errorMessage = error instanceof Error ? error.message : String(error);
++				return currentResult;
++			}
 +		}
-+	}
-+
- 	const emitUpdate = () => {
- 		if (onUpdate) {
- 			onUpdate({
++		args.push(`Task: ${effectiveTask}`);
+ 		emitUpdate();
+ 		let wasAborted = false;
+ 		const outcome = await new Promise<ProcessOutcome>((resolve) => {
+@@ -450,6 +465,11 @@
+ 				} catch {
+ 					return;
+ 				}
++				if (event.type === "entry_appended" && event.entry.type === "usage") {
++					const { provider, model, usage, note } = event.entry;
++					dispatchDefaults.appendUsage?.({ kind: "subagent", provider, model, usage, note });
++					return;
++				}
+ 				if (event.type !== "message_end") return;
+ 				const eventMessage = event.message;
+ 				if (
+@@ -462,6 +482,14 @@
+ 				const message = eventMessage as Message;
+ 				currentResult.messages.push(message);
+ 				if (message.role === "assistant") {
++					if (!currentResult.model) currentResult.model = message.model;
++					currentResult.stopReason = message.stopReason;
++					currentResult.errorMessage = message.errorMessage;
++				}
++				if (message.role === "assistant" && message.usage) {
++					if (message.provider && message.model) {
++						dispatchDefaults.appendUsage?.({ kind: "subagent", provider: message.provider, model: message.responseModel ?? message.model, usage: message.usage, note: agentName });
++					}
+ 					currentResult.usage.turns++;
+ 					currentResult.usage.input += message.usage.input;
+ 					currentResult.usage.output += message.usage.output;
+@@ -469,9 +497,6 @@
+ 					currentResult.usage.cacheWrite += message.usage.cacheWrite;
+ 					currentResult.usage.cost += message.usage.cost.total;
+ 					currentResult.usage.contextTokens = message.usage.totalTokens;
+-					if (!currentResult.model) currentResult.model = message.model;
+-					currentResult.stopReason = message.stopReason;
+-					currentResult.errorMessage = message.errorMessage;
+ 				}
+ 				emitUpdate();
+ 			};
+@@ -497,6 +522,7 @@
+ 			try {
+ 				proc = spawn(invocation.command, invocation.args, {
+ 					cwd: effectiveCwd,
++					env: { ...process.env, PI_SUBAGENT_NAME: agent.name },
+ 					shell: false,
+ 					stdio: ["ignore", "pipe", "pipe"],
+ 				});
+@@ -628,6 +654,9 @@
+ 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+ 			const agentScope: AgentScope = params.agentScope ?? "user";
+ 			const dispatchDefaults: DispatchDefaults = {
++				appendUsage: process.env.PI_NATIVE_SUBAGENT_USAGE === "1" && !process.env.PI_COST_LEDGER
++					? (record) => pi.appendUsage(record)
++					: undefined,
+ 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
+ 				thinkingLevel: ctx.thinkingLevel,
+ 			};

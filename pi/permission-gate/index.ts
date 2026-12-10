@@ -138,7 +138,7 @@ const choosePath = async (
     const picked = await ctx.ui.select(
       `Choose access scope for:\n\n  ${value}`,
       ["Requested path only — /"],
-      { signal: ctx.signal },
+      { signal: ctx.signal, blockedKind: "permission" },
     );
     return picked === "Requested path only — /" ? "/" : undefined;
   }
@@ -173,7 +173,7 @@ const choosePath = async (
   const picked = await ctx.ui.select(
     `Choose access scope for:\n\n  ${value}`,
     labels,
-    { signal: ctx.signal },
+    { signal: ctx.signal, blockedKind: "permission" },
   );
   if (picked === undefined) return undefined;
   const index = labels.indexOf(picked);
@@ -228,7 +228,7 @@ const checkPath = async (
   const choice = await ctx.ui.select(
     `Allow access to folder?\n\n  ${folder}`,
     ["Once", "For this session", "No"],
-    { signal: ctx.signal },
+    { signal: ctx.signal, blockedKind: "permission" },
   );
   markPrompt(
     ctx,

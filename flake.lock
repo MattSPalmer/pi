@@ -44,14 +44,18 @@
         ]
       },
       "locked": {
-        "lastModified": 1796675425,
-        "narHash": "sha256-WsGUltHGRaYjMJKK+bgT+n3ReP0cOnjdueJvYk7h9PU=",
-        "path": "/Users/matthew.palmer/dev/glue",
-        "type": "path"
+        "lastModified": 1796823506,
+        "narHash": "sha256-oxa7GegleKtD12UBLW5TcPyDiRozUmZr9X70rtHq0k8=",
+        "ref": "refs/heads/main",
+        "rev": "21b6da0f54e083fafcd9a12073548f58916db2b1",
+        "revCount": 114,
+        "type": "git",
+        "url": "https://github.com/dev-msp/glue"
       },
       "original": {
-        "path": "/Users/matthew.palmer/dev/glue",
-        "type": "path"
+        "rev": "21b6da0f54e083fafcd9a12073548f58916db2b1",
+        "type": "git",
+        "url": "https://github.com/dev-msp/glue"
       }
     },
     "nixpkgs": {
