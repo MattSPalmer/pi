@@ -16,7 +16,7 @@ type WorkingCopy = {
 };
 
 type Task = {
-  baseline: Map<string, WorkingCopy>;
+  baseline: Map<string, { changeId: string; dirtySnapshot?: WorkingCopy }>;
   workspaces: string[];
   guarded: Set<string>;
   explicitNew: boolean;
@@ -134,6 +134,17 @@ const workingCopy = async (cwd: string): Promise<WorkingCopy | null> => {
     changeId: changeId.stdout.trim(),
     diff: diff.stdout,
   };
+};
+
+const baselineState = async (cwd: string) => {
+  const result = await run(
+    ["log", "-r", "@", "-T", 'change_id ++ " " ++ empty', "--no-graph", "--no-pager"],
+    cwd,
+  );
+  const match = /^(\S+) (true|false)$/.exec(result.stdout.trim());
+  return result.code === 0 && match
+    ? { changeId: match[1]!, empty: match[2] === "true" }
+    : null;
 };
 
 export const parseConsumers = (stdout: string, cwd: string): string[] =>
@@ -337,23 +348,35 @@ export default function (pi: ExtensionAPI) {
     )
       return;
     const workspaceList = await discoverConsumers(ctx.cwd);
-    const snapshots = new Map<string, WorkingCopy>();
+    const snapshots: Task["baseline"] = new Map();
     const guarded = new Set<string>();
     const primary = targetWorkspace(ctx.cwd);
-    for (const workspace of workspaceList) {
-      let snapshot = await workingCopy(workspace);
-      if (snapshot?.diff.trim() && resolve(workspace) !== resolve(primary)) {
-        guarded.add(workspace);
-        continue;
+    for (let i = 0; i < workspaceList.length; i += 4) {
+      const batch = workspaceList.slice(i, i + 4);
+      const states = await Promise.all(batch.map(baselineState));
+      for (const [index, workspace] of batch.entries()) {
+        const state = states[index];
+        if (!state) continue;
+        if (state.empty) {
+          snapshots.set(workspace, { changeId: state.changeId });
+        } else if (resolve(workspace) !== resolve(primary)) {
+          guarded.add(workspace);
+        } else {
+          // Separate pre-existing edits before letting the agent start.
+          const separated = await run(["new"], workspace);
+          if (separated.code === 0) {
+            const fresh = await baselineState(workspace);
+            if (fresh?.empty) {
+              snapshots.set(workspace, { changeId: fresh.changeId });
+              continue;
+            }
+          }
+          // Preserve the full comparison if the baseline is still dirty.
+          const dirtySnapshot = await workingCopy(workspace);
+          if (dirtySnapshot)
+            snapshots.set(workspace, { changeId: dirtySnapshot.changeId, dirtySnapshot });
+        }
       }
-      if (snapshot?.diff.trim()) {
-        // Establish a clean task boundary before the model starts. jj snapshots
-        // the pre-existing edits into the parent and leaves the new working
-        // copy available for this task.
-        const separated = await run(["new"], workspace);
-        if (separated.code === 0) snapshot = await workingCopy(workspace);
-      }
-      if (snapshot) snapshots.set(workspace, snapshot);
     }
     if (guarded.size)
       notify(
@@ -416,7 +439,7 @@ export default function (pi: ExtensionAPI) {
         continue;
       }
       if (!range.includes(after.changeId)) continue;
-      if (hasChanged(baseline, after)) changed.push([workspace, after]);
+      if (hasChanged(baseline.dirtySnapshot, after)) changed.push([workspace, after]);
     }
     if (changed.length === 0) return;
     if (changed.length > 1 && !ctx.hasUI) return;
